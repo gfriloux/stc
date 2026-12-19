@@ -2,7 +2,7 @@
   description = "Zensical documentation site — pipenv-based shell + markdown lint + CI checks";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
 
     stc = {
       url = "github:gfriloux/stc";
