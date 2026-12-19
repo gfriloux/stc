@@ -16,7 +16,7 @@
   description = "Local VM schematic — ZFS + impermanence + hardening";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
 
     stc = {
       url = "path:../..";
