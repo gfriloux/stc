@@ -51,7 +51,7 @@ en ont besoin ; tout le reste passe par `ansible`.
 
 | Outil | Utilité |
 |-------|---------|
-| `ansible` | Dernière version de nixpkgs unstable |
+| `ansible` | Dernière version de nixpkgs (`nixos-26.11`) |
 | `ansible_2_16` | Héritée, `nixos-25.11` figée (fin de vie), enveloppée avec PYTHONPATH |
 | `ansible_2_17` | Héritée, `nixos-25.11` figée (fin de vie), enveloppée avec PYTHONPATH |
 | `ansible-lint` | Lint des playbooks |

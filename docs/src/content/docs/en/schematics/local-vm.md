@@ -55,7 +55,7 @@ just check        # nix flake check --show-trace
 ```nix
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     stc = {
       url = "github:gfriloux/stc";
       inputs.nixpkgs.follows = "nixpkgs";

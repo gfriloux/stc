@@ -51,7 +51,7 @@ against the hosts that need them; everything else goes through `ansible`.
 
 | Tool | Purpose |
 |------|---------|
-| `ansible` | Latest from nixpkgs unstable |
+| `ansible` | Latest from nixpkgs (`nixos-26.11`) |
 | `ansible_2_16` | Legacy, frozen `nixos-25.11` (end-of-life), wrapped with PYTHONPATH |
 | `ansible_2_17` | Legacy, frozen `nixos-25.11` (end-of-life), wrapped with PYTHONPATH |
 | `ansible-lint` | Linting playbooks |
