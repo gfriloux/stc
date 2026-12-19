@@ -46,6 +46,11 @@ commit_parsers = [
   { message = "^docs\\(changelog\\)", skip = true },
   { message = "^docs", group = "Documentation" },
   { message = "^chore\\(deps\\)", group = "Dependencies" },
+  # One commit, on purpose: the move from nixos-unstable to nixos-26.11 changes
+  # the channel STC tracks, which consumers must see, but it was typed
+  # chore(flake) and the generic ^chore rule below would hide it. Kept exact so
+  # no other chore(flake) commit of an already published release reappears.
+  { message = "^chore\\(flake\\): move nixpkgs, home-manager and catppuccin to 26\\.11", group = "Dependencies" },
   { message = "^chore", skip = true },
   { message = "^ci", skip = true },
   { message = "^build", skip = true },
