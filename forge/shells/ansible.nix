@@ -1,7 +1,7 @@
 # Forge Shell: Ansible
 #
 # Provides three ansible versions simultaneously:
-#   ansible          — latest from nixpkgs unstable
+#   ansible          — latest from nixpkgs (nixos-26.11)
 #   ansible_2_16     — wrapped with correct PYTHONPATH (pinned from nixos-25.11)
 #   ansible_2_17     — same
 #
