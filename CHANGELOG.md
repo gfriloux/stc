@@ -3,6 +3,15 @@
 All notable changes to STC are documented here.
 Releases follow [Semantic Versioning](https://semver.org/).
 
+## [0.26.0] — 2026-12-19
+
+### Dependencies
+
+- **flake**: move nixpkgs, home-manager and catppuccin to 26.11 ([`3def899`](https://github.com/gfriloux/stc/commit/3def8990400e8156b52e79023adf31c79c236d92))
+
+### Documentation
+
+- nixos-26.11 in every flake example ([`daaa875`](https://github.com/gfriloux/stc/commit/daaa875d96ec9c86ebb9a548afcdfd6bc21ab22b))
 ## [0.25.0] — 2026-11-07
 
 ### Bug Fixes
