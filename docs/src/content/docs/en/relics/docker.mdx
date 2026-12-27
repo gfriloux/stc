@@ -486,3 +486,8 @@ Creates an idempotent Docker network as a systemd service:
 systemd.services."docker-network-mynet" =
   stc.lib.docker.mkNetwork pkgs "mynet";
 ```
+
+The unit is ordered after `docker.service` and wants it (`After=` + `Wants=`),
+so the network is only created once the daemon answers. The result is a plain
+attribute set: when you extend it with `//` and set your own `after` or `wants`,
+repeat `"docker.service"` — `//` replaces the list, it does not merge it.

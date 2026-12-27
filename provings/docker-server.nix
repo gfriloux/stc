@@ -430,5 +430,26 @@
             journald = node.succeed("systemd-analyze cat-config systemd/journald.conf")
             assert ("SystemMaxUse=500M" in journald) == on, f"{node.name}: {journald}"
             assert ("MaxRetentionSec=1month" in journald) == on, f"{node.name}: {journald}"
+
+    # Last on purpose: stopping a network unit stops the containers that require
+    # it, and this takes the daemon down as well.
+    with subtest("a network unit brings the daemon up and waits for it"):
+        # Issue #149: mkNetwork had no dependency on docker.service, so its unit
+        # could run `docker network …` against a daemon that was down and fail,
+        # taking every container that requires the network with it.
+        machine.succeed(
+            "systemctl stop docker-network-web.service docker.service docker.socket"
+        )
+        machine.fail("docker network inspect web")
+        # Wants= pulls docker.service into the same transaction, After= makes
+        # the script wait until the daemon answers.
+        machine.succeed("systemctl start docker-network-web.service")
+        machine.succeed("docker network inspect web")
+        for unit in ["docker-network-web", "docker-network-socket-proxy"]:
+            for prop in ["After", "Wants"]:
+                deps = machine.succeed(
+                    f"systemctl show -p {prop} --value {unit}.service"
+                ).split()
+                assert "docker.service" in deps, f"{unit} {prop}={deps}"
   '';
 }

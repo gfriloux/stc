@@ -508,3 +508,8 @@ Crée un réseau Docker idempotent comme service systemd :
 systemd.services."docker-network-mynet" =
   stc.lib.docker.mkNetwork pkgs "mynet";
 ```
+
+L'unité est ordonnée après `docker.service` et le réclame (`After=` + `Wants=`) :
+le réseau n'est créé qu'une fois le démon prêt. Le résultat est un simple
+attrset : si tu l'étends avec `//` en posant ton propre `after` ou `wants`,
+répète `"docker.service"` — `//` remplace la liste, il ne la fusionne pas.
