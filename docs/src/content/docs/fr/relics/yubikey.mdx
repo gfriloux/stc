@@ -61,6 +61,9 @@ Paquets installés :
 
 Service : `systemd.user.services.yubikey-touch-detector`
 - Lié à `graphical-session.target` — démarre et s'arrête avec la session graphique
+- Attaché à `ssh-agent.service` (`After=` + `PartOf=`) : le détecteur fait proxy
+  du socket de l'agent SSH, il redémarre donc avec lui. Sans effet sur un home
+  qui n'a pas cette unité
 - Exécute `yubikey-touch-detector -libnotify`
 
 ### Partager la carte entre GnuPG et PIV
