@@ -28,8 +28,21 @@
   # is why cogitator/nixos/docker-server.nix leaves `virtualisation.docker
   # .autoPrune` off — `docker system prune -f` deletes unused networks, and a
   # network whose containers have not attached yet counts as unused.
+  #
+  # After= alone orders the unit only when docker.service is already part of the
+  # same transaction; Wants= is what puts it there, so the script never runs
+  # against a daemon that is down. Wants= and not Requires=: Requires= would
+  # also stop this unit whenever docker.service is stopped, and with it every
+  # container that requires the network — none of which would come back on
+  # their own once the daemon does. The network outlives a daemon restart, so
+  # there is nothing to re-create.
+  #
+  # Callers extend the result with `//`, which replaces a list wholesale: one
+  # that sets its own `after` or `wants` must repeat "docker.service".
   mkNetwork = pkgs: name: {
     path = [pkgs.docker];
+    after = ["docker.service"];
+    wants = ["docker.service"];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
