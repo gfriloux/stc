@@ -57,7 +57,7 @@ in {
         PartOf = ["graphical-session.target" "ssh-agent.service"];
       };
       Service = {
-        ExecStart = "${pkgs.yubikey-touch-detector}/bin/yubikey-touch-detector -libnotify";
+        ExecStart = "${pkgs.yubikey-touch-detector}/bin/yubikey-touch-detector --notify";
       };
       Install = {
         WantedBy = ["graphical-session.target"];

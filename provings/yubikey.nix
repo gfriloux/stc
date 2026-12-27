@@ -91,6 +91,19 @@
         machine.wait_until_succeeds(f"test -S {SOCK}.original", timeout=30)
         agent_answers()
 
+    with subtest("the detector accepts the flags the relic gives it"):
+        # A flag the binary rejects makes it print its usage and exit 2; one it
+        # only tolerates earns a deprecation warning at every start (the old
+        # `-libnotify` did, on 1.15.0). Both are read from the unit's own
+        # journal, once the proxy socket above shows it got past flag parsing.
+        machine.succeed(as_user("systemctl --user is-active yubikey-touch-detector.service"))
+        machine.succeed("journalctl --sync")
+        journal = machine.succeed(
+            "journalctl --no-pager -o cat _SYSTEMD_USER_UNIT=yubikey-touch-detector.service"
+        )
+        for complaint in ("flag provided but not defined", "deprecated"):
+            assert complaint not in journal, f"detector complains about its flags: {journal!r}"
+
     with subtest("restarting ssh-agent takes the detector along"):
         detector = "systemctl --user show -p MainPID --value yubikey-touch-detector.service"
         before = machine.succeed(as_user(detector)).strip()

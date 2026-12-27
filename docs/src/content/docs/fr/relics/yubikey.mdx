@@ -64,7 +64,7 @@ Service : `systemd.user.services.yubikey-touch-detector`
 - Attaché à `ssh-agent.service` (`After=` + `PartOf=`) : le détecteur fait proxy
   du socket de l'agent SSH, il redémarre donc avec lui. Sans effet sur un home
   qui n'a pas cette unité
-- Exécute `yubikey-touch-detector -libnotify`
+- Exécute `yubikey-touch-detector --notify`
 
 ### Partager la carte entre GnuPG et PIV
 
