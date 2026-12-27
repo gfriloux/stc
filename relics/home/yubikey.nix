@@ -41,11 +41,20 @@ in {
 
     # Runs as a user service bound to the graphical session lifetime.
     # Sends a libnotify notification on touch-required operations.
+    #
+    # Also tied to ssh-agent.service. With a card-backed GPG key present, the
+    # detector proxies the SSH agent: it renames the agent's socket to
+    # `<socket>.original` and listens on the public path itself. An agent
+    # restarted on its own leaves that pair inconsistent, and `ssh-add -l` ends
+    # up talking to nothing. PartOf= propagates a stop or restart of the agent
+    # to the detector; After= makes the detector stop first (it puts the socket
+    # back) and start last (it takes the new one). Neither pulls the agent in,
+    # and both are inert on a home that has no ssh-agent.service.
     systemd.user.services.yubikey-touch-detector = {
       Unit = {
         Description = "YubiKey touch detector";
-        After = ["graphical-session.target"];
-        PartOf = ["graphical-session.target"];
+        After = ["graphical-session.target" "ssh-agent.service"];
+        PartOf = ["graphical-session.target" "ssh-agent.service"];
       };
       Service = {
         ExecStart = "${pkgs.yubikey-touch-detector}/bin/yubikey-touch-detector -libnotify";

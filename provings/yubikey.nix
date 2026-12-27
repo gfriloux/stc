@@ -1,0 +1,114 @@
+# Proving: YubiKey user relic (Home Manager)
+# Restarts ssh-agent under a running yubikey-touch-detector and asserts the
+# agent still answers once the detector has come back. No YubiKey is emulated:
+# what is proven is the wiring between the two user units, not touch detection.
+#
+# Why the two units have to move together (issue #150). When the detector finds
+# a card-backed GPG key, it proxies the SSH agent: it renames the agent's socket
+# to `<socket>.original` and listens on the public path itself (detector/ssh.go,
+# 1.15.0). Restart the agent alone and the new one binds the public path again,
+# leaving a dead `.original` behind. The next detector start trusts that file
+# ("assuming it's the correct one"), removes the live socket, and proxies to
+# nothing: `ssh-add -l` fails with "communication with agent failed". Measured
+# here before the relic tied the detector to ssh-agent.service.
+#
+# The relic is not wired into any cogitator, so this proving imports it alone.
+#
+# Bench concessions, none of them a claim of the relic:
+#   - `services.ssh-agent`, `programs.gpg` and `services.gpg-agent` are the
+#     consumer's side of the scenario. Without gnupg the detector never reaches
+#     its SSH watcher (measured: `gpgconf` not found, no proxy socket).
+#   - the stub key file: the detector only starts its GPG and SSH watchers when
+#     a file under private-keys-v1.d contains "shadowed-private-key", which is
+#     how GnuPG marks a key that lives on a card.
+#   - lingering: user units need a user manager, and nobody logs in.
+#   - the detector is started by hand: it is WantedBy graphical-session.target,
+#     and the VM has no graphical session.
+{
+  self,
+  inputs,
+}: {
+  name = "yubikey";
+
+  nodes.machine = {
+    imports = [inputs.home-manager.nixosModules.home-manager];
+
+    users.users.proving = {
+      isNormalUser = true;
+      uid = 1000;
+      home = "/home/proving";
+      linger = true;
+    };
+
+    home-manager = {
+      useGlobalPkgs = true;
+      useUserPackages = true;
+
+      users.proving = {
+        imports = [self.homeModules.relics-yubikey-user];
+        stc.relics.yubikey.enable = true;
+        services.ssh-agent.enable = true;
+        programs.gpg.enable = true;
+        services.gpg-agent.enable = true;
+        home.stateVersion = "25.11";
+      };
+    };
+  };
+
+  testScript = ''
+    RUNTIME = "/run/user/1000"
+    SOCK = f"{RUNTIME}/ssh-agent"
+
+    def as_user(cmd):
+        """Shell command line that runs cmd as the test user, on their user bus."""
+        return f"su - proving -c 'export XDG_RUNTIME_DIR={RUNTIME}; {cmd}'"
+
+    LIST_KEYS = as_user(f"SSH_AUTH_SOCK={SOCK} timeout 10 ssh-add -l 2>&1")
+
+    def agent_answers():
+        # An empty agent answers "no identities" and exits 1, which is also the
+        # exit status of a failed connection: read the message, not the status.
+        # `|| true`: the driver runs commands under pipefail.
+        machine.wait_until_succeeds(
+            f"({LIST_KEYS} || true) | grep -q 'has no identities'", timeout=30
+        )
+
+    def inode():
+        return machine.succeed(f"stat -c %i {SOCK}").strip()
+
+    machine.wait_for_unit("multi-user.target")
+    machine.wait_for_unit("home-manager-proving.service")
+    machine.wait_for_unit("user@1000.service")
+
+    with subtest("the detector proxies the SSH agent"):
+        machine.succeed(as_user(
+            "install -d -m 700 ~/.gnupg ~/.gnupg/private-keys-v1.d"
+            " && echo shadowed-private-key > ~/.gnupg/private-keys-v1.d/stub.key"
+        ))
+        machine.succeed(as_user("systemctl --user start ssh-agent.service"))
+        machine.succeed(as_user("systemctl --user start yubikey-touch-detector.service"))
+        # Without the proxy in place there is nothing to prove below.
+        machine.wait_until_succeeds(f"test -S {SOCK}.original", timeout=30)
+        agent_answers()
+
+    with subtest("restarting ssh-agent takes the detector along"):
+        detector = "systemctl --user show -p MainPID --value yubikey-touch-detector.service"
+        before = machine.succeed(as_user(detector)).strip()
+        machine.succeed(as_user("systemctl --user restart ssh-agent.service"))
+        after = machine.succeed(as_user(detector)).strip()
+        assert after not in ("0", before), f"detector was not restarted: {before} -> {after}"
+        machine.succeed(as_user(
+            "systemctl --user is-active ssh-agent.service yubikey-touch-detector.service"
+        ))
+        agent_answers()
+
+    with subtest("the agent still answers after the detector's next start"):
+        # What the next login does. The detector replaces the public socket
+        # every time it starts, so a new inode means it has taken over.
+        old = inode()
+        machine.succeed(as_user("systemctl --user restart yubikey-touch-detector.service"))
+        machine.wait_until_succeeds(f"test \"$(stat -c %i {SOCK})\" != {old}", timeout=30)
+        out = machine.execute(LIST_KEYS)[1]
+        assert "has no identities" in out, f"ssh-add -l: {out!r}"
+  '';
+}

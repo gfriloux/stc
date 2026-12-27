@@ -67,6 +67,8 @@
         # nine onto a parameter they have no use for.
         enginseer = pkgs.testers.runNixOSTest (import ./enginseer.nix {inherit self inputs;});
         home-desktop = pkgs.testers.runNixOSTest (import ./home-desktop.nix {inherit self inputs;});
+        # Same reason as the two above: a Home Manager relic, attached to a node.
+        yubikey = pkgs.testers.runNixOSTest (import ./yubikey.nix {inherit self inputs;});
         smart = pkgs.testers.runNixOSTest (import ./smart.nix {inherit self;});
         polkit-units = pkgs.testers.runNixOSTest (import ./polkit-units.nix {inherit self;});
         heartbeat = pkgs.testers.runNixOSTest (import ./heartbeat.nix {inherit self;});
