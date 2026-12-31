@@ -1,7 +1,8 @@
 # Proving: YubiKey user relic (Home Manager)
 # Restarts ssh-agent under a running yubikey-touch-detector and asserts the
-# agent still answers once the detector has come back. No YubiKey is emulated:
-# what is proven is the wiring between the two user units, not touch detection.
+# agent still answers once the detector has come back, then restarts gpg-agent
+# and asserts the detector's GPG proxy still answers. No YubiKey is emulated:
+# what is proven is the wiring between the user units, not touch detection.
 #
 # Why the two units have to move together (issue #150). When the detector finds
 # a card-backed GPG key, it proxies the SSH agent: it renames the agent's socket
@@ -11,6 +12,14 @@
 # ("assuming it's the correct one"), removes the live socket, and proxies to
 # nothing: `ssh-add -l` fails with "communication with agent failed". Measured
 # here before the relic tied the detector to ssh-agent.service.
+#
+# The GnuPG agent is proxied too, and needs no such tie (issue #159). That proxy
+# (detector/gpg_linux.go) moves the agent's socket to
+# `S.gpg-agent.yubikey-touch-detector` and checks every second, and on every
+# failed dial to it, that the pair is still sound; if not it sets the proxy up
+# again, telling a live socket from a dead one by connecting to it instead of
+# trusting the file. The last subtests restart the agent both ways a home can
+# and expect the proxy to answer again with the detector's PID unchanged.
 #
 # The relic is not wired into any cogitator, so this proving imports it alone.
 #
@@ -123,5 +132,49 @@
         machine.wait_until_succeeds(f"test \"$(stat -c %i {SOCK})\" != {old}", timeout=30)
         out = machine.execute(LIST_KEYS)[1]
         assert "has no identities" in out, f"ssh-add -l: {out!r}"
+
+    GPG_SOCK = f"{RUNTIME}/gnupg/S.gpg-agent"
+    GPG_BACKEND = f"{GPG_SOCK}.yubikey-touch-detector"
+
+    def agent_pid(sock):
+        """Shell command line printing the PID of the gpg-agent behind sock."""
+        return as_user(
+            f"timeout 10 gpg-connect-agent --no-autostart -S {sock} \"GETINFO pid\" /bye"
+        ) + " | sed -n 's/^D //p'"
+
+    def gpg_proxied():
+        # The agent answers on the public path and on the path the detector
+        # moved it to, and the two are different sockets: only a proxy listening
+        # on the public path gives that. Returns the agent's PID.
+        machine.wait_until_succeeds(
+            f"test -S {GPG_SOCK} -a -S {GPG_BACKEND}"
+            f" && test \"$(stat -c %i {GPG_SOCK})\" != \"$(stat -c %i {GPG_BACKEND})\""
+            f" && test -n \"$({agent_pid(GPG_BACKEND)})\""
+            f" && test \"$({agent_pid(GPG_SOCK)})\" = \"$({agent_pid(GPG_BACKEND)})\"",
+            timeout=30,
+        )
+        return machine.succeed(agent_pid(GPG_SOCK)).strip()
+
+    with subtest("the detector proxies the GPG agent"):
+        machine.succeed(as_user("systemctl --user is-active gpg-agent.socket"))
+        gpg_proxied()
+
+    # `systemctl --user restart gpg-agent.service` is not in the list: Home
+    # Manager's unit sets RefuseManualStart=, and systemd refuses it (measured).
+    for how, restart in (
+        ("gpgconf", "gpgconf --kill gpg-agent"),
+        ("its socket unit", "systemctl --user restart gpg-agent.socket"),
+    ):
+        with subtest(f"the GPG proxy answers after gpg-agent is restarted through {how}"):
+            agent_before = gpg_proxied()
+            detector_before = machine.succeed(as_user(detector)).strip()
+            machine.succeed(as_user(restart))
+            agent_after = gpg_proxied()
+            assert agent_after != agent_before, f"gpg-agent was not restarted: {agent_before}"
+            # The detector repaired its proxy itself: nothing restarted it.
+            detector_after = machine.succeed(as_user(detector)).strip()
+            assert detector_after == detector_before, (
+                f"detector was restarted: {detector_before} -> {detector_after}"
+            )
   '';
 }
