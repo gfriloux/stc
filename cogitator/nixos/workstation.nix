@@ -3,7 +3,9 @@
 # Composes the DE-agnostic security socle — kernel + network + module-blacklist
 # hardening plus YubiKey support — with a desktop environment selected by the
 # `desktop` option. The DE stays orthogonal: adding i3 tomorrow is a new
-# cogitator-i3 and an extra enum value, the socle does not change.
+# cogitator-i3 and an extra enum value, the socle does not change. A desktop STC
+# does not package (a third-party flake, a host module) goes through
+# `desktop = "external"`: the socle alone, the host wires the rest.
 #
 # Out of scope by design:
 #   - SSH: no sshd is started. Enable stc.relics.hardening.ssh.enable yourself if
@@ -31,13 +33,19 @@ in {
     enable = lib.mkEnableOption "hardened workstation profile (desktop + hardening + YubiKey)";
 
     desktop = lib.mkOption {
-      type = lib.types.enum ["plasma"];
+      type = lib.types.enum ["plasma" "external"];
       default = "plasma";
       description = ''
         Desktop environment for the workstation. A workstation always has a DE —
-        a machine without one is a server, not a workstation. Currently only
-        "plasma" (KDE Plasma 6). Extensible: adding "i3" means a new cogitator-i3
-        and an extra value here.
+        a machine without one is a server, not a workstation — but it need not
+        come from STC.
+
+        - "plasma": KDE Plasma 6, SDDM and Pipewire, through cogitator-plasma.
+        - "external": the host brings its own desktop. STC enables no desktop,
+          no display manager and no Pipewire; only the hardening socle and
+          YubiKey support remain.
+
+        Extensible: adding "i3" means a new cogitator-i3 and an extra value here.
       '';
     };
 

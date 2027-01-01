@@ -8,6 +8,9 @@
 # display-manager unit exists, without requiring a running graphical login.
 # Filesystem mount hardening is not asserted (the qemu-vm module replaces
 # `fileSystems`; see the hardening proving for the rationale).
+#
+# The `external` node covers `desktop = "external"`: same socle, and nothing of
+# a desktop coming from STC.
 {self}: {
   name = "workstation";
 
@@ -16,21 +19,39 @@
     stc.cogitator.workstation.enable = true;
   };
 
+  nodes.external = {
+    imports = [self.nixosModules.cogitator-workstation];
+    stc.cogitator.workstation = {
+      enable = true;
+      desktop = "external";
+    };
+  };
+
   testScript = ''
+    start_all()
     machine.wait_for_unit("multi-user.target")
+    external.wait_for_unit("multi-user.target")
 
-    with subtest("hardening socle active"):
-        assert machine.succeed("sysctl -n kernel.kptr_restrict").strip() == "2"
-        assert machine.succeed("sysctl -n net.core.bpf_jit_harden").strip() == "2"
-        # module blacklist wired (modprobe canonicalises hyphens to underscores)
-        modprobe_config = machine.succeed("modprobe --showconfig").replace("-", "_")
-        assert "blacklist firewire_core" in modprobe_config
-        assert "blacklist dccp" in modprobe_config
+    for node in (machine, external):
+        with subtest(f"{node.name}: hardening socle active"):
+            assert node.succeed("sysctl -n kernel.kptr_restrict").strip() == "2"
+            assert node.succeed("sysctl -n net.core.bpf_jit_harden").strip() == "2"
+            # module blacklist wired (modprobe canonicalises hyphens to underscores)
+            modprobe_config = node.succeed("modprobe --showconfig").replace("-", "_")
+            assert "blacklist firewire_core" in modprobe_config
+            assert "blacklist dccp" in modprobe_config
 
-    with subtest("yubikey system support"):
-        machine.succeed("systemctl cat pcscd.service")
+        with subtest(f"{node.name}: yubikey system support"):
+            node.succeed("systemctl cat pcscd.service")
 
-    with subtest("desktop environment wired"):
+    with subtest("plasma: desktop environment wired"):
         machine.succeed("systemctl cat display-manager.service")
+        machine.succeed("test -x /run/current-system/sw/bin/plasmashell")
+        machine.succeed("test -e /etc/systemd/user/pipewire.service")
+
+    with subtest("external: no desktop from STC"):
+        external.fail("systemctl is-enabled display-manager.service")
+        external.fail("test -e /run/current-system/sw/bin/plasmashell")
+        external.fail("test -e /etc/systemd/user/pipewire.service")
   '';
 }
