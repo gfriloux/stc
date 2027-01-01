@@ -1,7 +1,8 @@
 # Proving: YubiKey user relic (Home Manager)
 # Restarts ssh-agent under a running yubikey-touch-detector and asserts the
 # agent still answers once the detector has come back, then restarts gpg-agent
-# and asserts the detector's GPG proxy still answers. No YubiKey is emulated:
+# and asserts the detector's GPG proxy still answers. A second node does the
+# same on a home where gpg-agent is the SSH agent. No YubiKey is emulated:
 # what is proven is the wiring between the user units, not touch detection.
 #
 # Why the two units have to move together (issue #150). When the detector finds
@@ -20,6 +21,15 @@
 # again, telling a live socket from a dead one by connecting to it instead of
 # trusting the file. The last subtests restart the agent both ways a home can
 # and expect the proxy to answer again with the detector's PID unchanged.
+#
+# With `services.gpg-agent.enableSshSupport`, the SSH agent is gpg-agent and the
+# one-shot SSH proxy sits on `S.gpg-agent.ssh` (issue #161, node `gpgssh`). The
+# socket belongs to systemd (gpg-agent-ssh.socket), so killing the agent leaves
+# the moved socket listening and the proxy sound. Restarting the socket units
+# does not: systemd binds a new socket over the proxy's path and closes the one
+# behind `.original`. SSH then bypasses the detector, and after the detector's
+# next start `ssh-add -l` fails as in #150. Measured here before the relic tied
+# the detector to gpg-agent-ssh.socket.
 #
 # The relic is not wired into any cogitator, so this proving imports it alone.
 #
@@ -59,6 +69,34 @@
         services.ssh-agent.enable = true;
         programs.gpg.enable = true;
         services.gpg-agent.enable = true;
+        home.stateVersion = "25.11";
+      };
+    };
+  };
+
+  # Same bench, with gpg-agent as the SSH agent instead of ssh-agent.
+  nodes.gpgssh = {
+    imports = [inputs.home-manager.nixosModules.home-manager];
+
+    users.users.proving = {
+      isNormalUser = true;
+      uid = 1000;
+      home = "/home/proving";
+      linger = true;
+    };
+
+    home-manager = {
+      useGlobalPkgs = true;
+      useUserPackages = true;
+
+      users.proving = {
+        imports = [self.homeModules.relics-yubikey-user];
+        stc.relics.yubikey.enable = true;
+        programs.gpg.enable = true;
+        services.gpg-agent = {
+          enable = true;
+          enableSshSupport = true;
+        };
         home.stateVersion = "25.11";
       };
     };
@@ -176,5 +214,77 @@
             assert detector_after == detector_before, (
                 f"detector was restarted: {detector_before} -> {detector_after}"
             )
+
+    # Second node: gpg-agent is the SSH agent. SSH_AUTH_SOCK is not passed: the
+    # detector has to find S.gpg-agent.ssh the way it does in a real session.
+    GPG_SSH = f"{RUNTIME}/gnupg/S.gpg-agent.ssh"
+    gpg_agent = "systemctl --user show -p MainPID --value gpg-agent.service"
+
+    def ssh_answers(sock):
+        """Shell command line succeeding when an empty SSH agent answers on sock."""
+        return (
+            "(" + as_user(f"SSH_AUTH_SOCK={sock} timeout 10 ssh-add -l 2>&1") + " || true)"
+            " | grep -q 'has no identities'"
+        )
+
+    def ssh_proxied():
+        # The agent answers on the public path and on the path the detector
+        # moved it to, and the two are different sockets.
+        gpgssh.wait_until_succeeds(
+            f"test -S {GPG_SSH} -a -S {GPG_SSH}.original"
+            f" && test \"$(stat -c %i {GPG_SSH})\" != \"$(stat -c %i {GPG_SSH}.original)\""
+            f" && {ssh_answers(GPG_SSH)} && {ssh_answers(GPG_SSH + '.original')}",
+            timeout=30,
+        )
+
+    gpgssh.wait_for_unit("multi-user.target")
+    gpgssh.wait_for_unit("home-manager-proving.service")
+    gpgssh.wait_for_unit("user@1000.service")
+
+    with subtest("the detector proxies gpg-agent's SSH socket"):
+        gpgssh.succeed(as_user(
+            "install -d -m 700 ~/.gnupg ~/.gnupg/private-keys-v1.d"
+            " && echo shadowed-private-key > ~/.gnupg/private-keys-v1.d/stub.key"
+        ))
+        gpgssh.succeed(as_user("systemctl --user is-active gpg-agent-ssh.socket"))
+        gpgssh.fail(as_user("systemctl --user cat ssh-agent.service"))
+        gpgssh.succeed(as_user("systemctl --user start yubikey-touch-detector.service"))
+        ssh_proxied()
+
+    with subtest("the SSH proxy answers after gpg-agent is restarted through gpgconf"):
+        # systemd owns the socket behind `.original`: it outlives the agent, and
+        # the next connection through the proxy starts a new one.
+        agent_before = gpgssh.succeed(as_user(gpg_agent)).strip()
+        detector_before = gpgssh.succeed(as_user(detector)).strip()
+        gpgssh.succeed(as_user("gpgconf --kill gpg-agent"))
+        ssh_proxied()
+        agent_after = gpgssh.succeed(as_user(gpg_agent)).strip()
+        assert agent_after not in ("0", agent_before), (
+            f"gpg-agent was not restarted: {agent_before} -> {agent_after}"
+        )
+        detector_after = gpgssh.succeed(as_user(detector)).strip()
+        assert detector_after == detector_before, (
+            f"detector was restarted: {detector_before} -> {detector_after}"
+        )
+
+    with subtest("restarting gpg-agent's sockets takes the detector along"):
+        # Both sockets in one call: gpg-agent-ssh.socket alone cannot be
+        # restarted while the agent runs (systemd: "Socket service
+        # gpg-agent.service already active, refusing"), and the detector's GPG
+        # watcher keeps the agent running. Restarting gpg-agent.socket stops it.
+        before = gpgssh.succeed(as_user(detector)).strip()
+        gpgssh.succeed(as_user("systemctl --user restart gpg-agent.socket gpg-agent-ssh.socket"))
+        after = gpgssh.succeed(as_user(detector)).strip()
+        assert after not in ("0", before), f"detector was not restarted: {before} -> {after}"
+        gpgssh.succeed(as_user(
+            "systemctl --user is-active gpg-agent-ssh.socket yubikey-touch-detector.service"
+        ))
+        ssh_proxied()
+
+    with subtest("gpg-agent still answers SSH after the detector's next start"):
+        old = gpgssh.succeed(f"stat -c %i {GPG_SSH}").strip()
+        gpgssh.succeed(as_user("systemctl --user restart yubikey-touch-detector.service"))
+        gpgssh.wait_until_succeeds(f"test \"$(stat -c %i {GPG_SSH})\" != {old}", timeout=30)
+        ssh_proxied()
   '';
 }
