@@ -3,11 +3,17 @@
 #### `stc.cogitator.workstation.desktop`
 
 Desktop environment for the workstation. A workstation always has a DE —
-a machine without one is a server, not a workstation. Currently only
-"plasma" (KDE Plasma 6). Extensible: adding "i3" means a new cogitator-i3
-and an extra value here.
+a machine without one is a server, not a workstation — but it need not
+come from STC.
 
-- **Type:** `value "plasma" (singular enum)`
+- "plasma": KDE Plasma 6, SDDM and Pipewire, through cogitator-plasma.
+- "external": the host brings its own desktop. STC enables no desktop,
+  no display manager and no Pipewire; only the hardening socle and
+  YubiKey support remain.
+
+Extensible: adding "i3" means a new cogitator-i3 and an extra value here.
+
+- **Type:** `one of "plasma", "external"`
 - **Default:** `"plasma"`
 - **Declared in:** [`cogitator/nixos/workstation.nix`](https://github.com/gfriloux/stc/blob/main/cogitator/nixos/workstation.nix)
 
