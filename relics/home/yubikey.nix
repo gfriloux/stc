@@ -11,6 +11,11 @@
   ...
 }: let
   cfg = config.stc.relics.yubikey;
+
+  # The unit behind the SSH socket when gpg-agent is the SSH agent.
+  gpgAgent = config.services.gpg-agent;
+  gpgSshSocket =
+    lib.optional (gpgAgent.enable && gpgAgent.enableSshSupport) "gpg-agent-ssh.socket";
 in {
   imports = [
     (lib.mkRenamedOptionModule ["stc" "yubikey" "enable"] ["stc" "relics" "yubikey" "enable"])
@@ -50,11 +55,17 @@ in {
     # to the detector; After= makes the detector stop first (it puts the socket
     # back) and start last (it takes the new one). Neither pulls the agent in,
     # and both are inert on a home that has no ssh-agent.service.
+    #
+    # Where gpg-agent is the SSH agent (services.gpg-agent.enableSshSupport),
+    # the proxied socket is S.gpg-agent.ssh and systemd owns it through
+    # gpg-agent-ssh.socket: the same tie goes to that unit. A restarted socket
+    # unit binds a new socket over the proxy's path and closes the one behind
+    # `.original`. Killing the agent alone does not: the socket outlives it.
     systemd.user.services.yubikey-touch-detector = {
       Unit = {
         Description = "YubiKey touch detector";
-        After = ["graphical-session.target" "ssh-agent.service"];
-        PartOf = ["graphical-session.target" "ssh-agent.service"];
+        After = ["graphical-session.target" "ssh-agent.service"] ++ gpgSshSocket;
+        PartOf = ["graphical-session.target" "ssh-agent.service"] ++ gpgSshSocket;
       };
       Service = {
         ExecStart = "${pkgs.yubikey-touch-detector}/bin/yubikey-touch-detector --notify";
